@@ -83,7 +83,7 @@ describe("lobby", () => {
   it("shows the camera, and turns devices off when leaving", async () => {
     const { unmount } = open();
     await button("Turn off camera");
-    expect(video.attach).toHaveBeenCalled();
+    await waitFor(() => expect(video.attach).toHaveBeenCalled());
     unmount();
     expect(video.stop).toHaveBeenCalled();
     expect(audio.stop).toHaveBeenCalled();
