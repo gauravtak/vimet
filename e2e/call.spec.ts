@@ -98,8 +98,8 @@ test("two people see each other quickly, chat, share a screen and leave", async 
   expect(timings.roundTripMs).toBeLessThan(LIMITS.roundTripMs);
   expect(timings.bufferMs).toBeLessThan(LIMITS.bufferMs);
 
-  await ravi.getByRole("button", { name: "Chat" }).click();
-  await ravi.getByLabel("Message").fill("Hello from Ravi");
+  await ravi.getByRole("button", { name: "Chat", exact: true }).click();
+  await ravi.getByLabel("Message", { exact: true }).fill("Hello from Ravi");
   await ravi.getByRole("button", { name: "Send" }).click();
   await asha.getByRole("button", { name: "Chat (1 new)" }).click();
   await expect(asha.getByRole("log")).toContainText("Hello from Ravi");
