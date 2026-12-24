@@ -53,6 +53,6 @@ export class CreateUserTable1771746743721 implements MigrationInterface {
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.dropTable("user");
+    await queryRunner.dropTable("users");
   }
 }
