@@ -1,0 +1,61 @@
+@import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource-variable/figtree";
+
+@theme {
+  --color-stage: #1f1039;
+  --color-raised: #301b55;
+  --color-lifted: #452a75;
+  --color-line: #583b8d;
+  --color-violet: #7446f2;
+  --color-violet-deep: #6236dc;
+  --color-lilac: #cdbcff;
+  --color-muted: #b9a8de;
+  --color-mist: #f6f2ff;
+  --color-voice: #ffd66b;
+  --color-leave: #cc2f5d;
+  --color-leave-deep: #b0234c;
+  --color-alert: #ffb3c6;
+
+  --font-sans: "Figtree Variable", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Figtree Variable", sans-serif;
+}
+
+@layer base {
+  html {
+    background: var(--color-stage);
+    color: var(--color-mist);
+    font-family: var(--font-sans);
+    color-scheme: dark;
+  }
+
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  button:not(:disabled),
+  select {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-lilac);
+    outline-offset: 2px;
+  }
+
+  input[type="range"] {
+    accent-color: var(--color-voice);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+    }
+  }
+}

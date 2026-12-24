@@ -1,16 +1,31 @@
+# Everything Vimet needs for local work. The keys and passwords here are for development only.
 services:
   db:
     image: postgres:17
     container_name: app-db
-    restart: always
+    restart: unless-stopped
     environment:
-      POSTGRES_USER:
-      POSTGRES_PASSWORD:
-      POSTGRES_DB:
+      POSTGRES_USER: vimet
+      POSTGRES_PASSWORD: vimet
+      POSTGRES_DB: vimet
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "vimet"]
+      interval: 2s
+      retries: 15
+
+  # Carries the video and audio. In --dev mode the key is "devkey" and the secret is "secret".
+  livekit:
+    image: livekit/livekit-server:v1.9.0
+    command: --dev --bind 0.0.0.0 --node-ip 127.0.0.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:7880:7880"
+      - "127.0.0.1:7881:7881"
+      - "127.0.0.1:7882:7882/udp"
 
 volumes:
   postgres_data:
