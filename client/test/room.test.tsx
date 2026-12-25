@@ -190,6 +190,16 @@ describe("lobby", () => {
     expect(media.openCamera).not.toHaveBeenCalled();
   });
 
+  it("keeps blur when only the microphone fails", async () => {
+    vi.mocked(media.openMicrophone).mockRejectedValue(namedError("NotFoundError"));
+    open();
+    await click("Blur background");
+    await click("Turn off microphone");
+    await click("Turn on microphone");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No microphone was found");
+    expect(await button("Blur background")).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("leaves the camera off if blur can't be kept", async () => {
     vi.mocked(media.openBlurredCamera).mockRejectedValue(namedError("BlurFailedError"));
     open();

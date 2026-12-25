@@ -1,61 +1,8 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { guest, host, newPerson, seesVideoOf } from "./people";
 
 /** Limits for browsers on the same machine, so they measure Vimet and not the network. */
 const LIMITS = { firstVideoMs: 5000, roundTripMs: 50, bufferMs: 200 };
-
-async function newPerson(browser: Browser): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  // Keeps hold of the browser's connections, so their real timings can be read later.
-  await page.addInitScript(() => {
-    const connections: RTCPeerConnection[] = [];
-    Object.assign(window, { connections });
-    window.RTCPeerConnection = class extends RTCPeerConnection {
-      constructor(config?: RTCConfiguration) {
-        super(config);
-        connections.push(this);
-      }
-    };
-  });
-  return page;
-}
-
-async function host(browser: Browser): Promise<Page> {
-  const page = await newPerson(browser);
-  await page.goto("/signup");
-  const unique = Date.now().toString(36);
-  await page.getByLabel("Your name").fill(`Asha ${unique}`);
-  await page.getByLabel("Email").fill(`asha-${unique}@example.com`);
-  await page.getByLabel("Password").fill("correct horse");
-  await page.getByRole("button", { name: "Create your account" }).click();
-  await page.getByLabel("New room").fill("Monday catch-up");
-  await page.getByRole("button", { name: "Create room" }).click();
-  await page.getByRole("link", { name: "Join" }).click();
-  await page.getByRole("button", { name: "Join call" }).click();
-  await expect(page.getByText("Nobody else is here yet")).toBeVisible();
-  return page;
-}
-
-async function guest(browser: Browser, link: string, name: string): Promise<Page> {
-  const page = await newPerson(browser);
-  await page.goto(link);
-  await page.getByLabel("Your name").fill(name);
-  await page.getByRole("button", { name: "Join call" }).click();
-  return page;
-}
-
-/** Resolves once new frames from this person are actually being shown. */
-async function seesVideoOf(page: Page, name: string | RegExp) {
-  const video = page.getByRole("group", { name }).locator("video");
-  await expect(video).toBeVisible();
-  await video.evaluate(
-    (element: HTMLVideoElement) =>
-      new Promise<void>((resolve) => {
-        let frames = 0;
-        const count = () => (++frames === 3 ? resolve() : element.requestVideoFrameCallback(count));
-        element.requestVideoFrameCallback(count);
-      }),
-  );
-}
 
 const readTimings = (page: Page) =>
   page.evaluate(async () => {
@@ -147,21 +94,4 @@ test("a third person joins and everyone sees everyone", async ({ browser }) => {
   await seesVideoOf(mia, /^Asha/);
   await seesVideoOf(ravi, "Mia");
   await seesVideoOf(asha, "Mia");
-});
-
-test("background blur survives restarting the camera and reaches the call", async ({ browser }) => {
-  const asha = await host(browser);
-  const ravi = await newPerson(browser);
-  await ravi.goto(asha.url());
-  await ravi.getByLabel("Your name").fill("Ravi");
-  const blur = ravi.getByRole("button", { name: "Blur background" });
-  await blur.click();
-  await expect(blur).toHaveAttribute("aria-pressed", "true");
-  await ravi.getByRole("button", { name: "Turn off camera" }).click();
-  await ravi.getByRole("button", { name: "Turn on camera" }).click();
-  await expect(blur).toHaveAttribute("aria-pressed", "true");
-  await ravi.getByRole("button", { name: "Join call" }).click();
-  await seesVideoOf(asha, "Ravi");
-  await ravi.getByRole("button", { name: "Settings" }).click();
-  await expect(ravi.getByRole("button", { name: "Stop blurring background" })).toBeVisible();
 });
