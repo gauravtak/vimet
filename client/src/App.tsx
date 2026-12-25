@@ -1,36 +1,25 @@
-import "./App.css";
-import { Routes, Route } from "react-router";
-import Home from "./pages/home";
-import Signup from "./pages/signup";
-import Login from "./pages/login";
-import Dash from "./pages/dash";
-import Room from "./pages/room";
-import { ProtectedRoute } from "./components/ProtectedRoute";
+import { lazy, Suspense } from "react";
+import { Navigate, Route, Routes } from "react-router";
+import { AccountPage } from "./pages/AccountPage";
+import { HomePage } from "./pages/HomePage";
+import { MissingPage } from "./pages/MissingPage";
+import { RoomsPage } from "./pages/RoomsPage";
 
-function App() {
+// The call code is the heaviest part, so other pages load without it.
+const RoomPage = lazy(() => import("./pages/RoomPage"));
+
+export function App() {
   return (
-    <Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/signup" element={<Signup />} />
-      <Route path="/login" element={<Login />} />
-      <Route
-        path="/dashboard"
-        element={
-          <ProtectedRoute>
-            <Dash />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path="/room/:roomId"
-        element={
-          <ProtectedRoute>
-            <Room />
-          </ProtectedRoute>
-        }
-      />
-    </Routes>
+    <Suspense fallback={<p className="p-8 text-muted">Opening the room…</p>}>
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/login" element={<AccountPage key="login" mode="login" />} />
+        <Route path="/signup" element={<AccountPage key="signup" mode="signup" />} />
+        <Route path="/rooms" element={<RoomsPage />} />
+        <Route path="/dashboard" element={<Navigate to="/rooms" replace />} />
+        <Route path="/room/:roomId" element={<RoomPage />} />
+        <Route path="*" element={<MissingPage />} />
+      </Routes>
+    </Suspense>
   );
 }
-
-export default App;

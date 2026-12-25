@@ -3,23 +3,23 @@ import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateCol
 @Entity({ name: "users" })
 export class User {
     @PrimaryGeneratedColumn()
-    id: number
+    id!: number
 
     @Column({ type: "varchar", nullable: false, unique: true })
-    username: string
+    username!: string
 
     @Column({ type: "varchar", nullable: false, unique: true })
-    email: string
+    email!: string
 
     @Column({ type: "varchar", nullable: false })
-    password: string
+    password!: string
 
     @Column({ type: "boolean", nullable: false, default: true })
-    isActive: boolean
+    isActive!: boolean
 
     @CreateDateColumn({ type: "timestamptz" })
-    createdAt: Date
+    createdAt!: Date
 
     @UpdateDateColumn({ type: "timestamptz" })
-    updatedAt: Date
+    updatedAt!: Date
 }

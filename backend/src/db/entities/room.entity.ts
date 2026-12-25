@@ -9,17 +9,21 @@ import {
 @Entity({ name: "rooms" })
 export class Room {
   @PrimaryGeneratedColumn("uuid")
-  id: string;
+  id!: string;
 
   @Column({ type: "integer", nullable: false })
-  hostId: number;
+  hostId!: number;
 
   @Column({ type: "varchar", nullable: false })
-  name: string;
+  name!: string;
+
+  /** While locked, only the host can join. */
+  @Column({ type: "boolean", default: false })
+  locked!: boolean;
 
   @CreateDateColumn({ type: "timestamptz" })
-  createdAt: Date;
+  createdAt!: Date;
 
   @UpdateDateColumn({ type: "timestamptz" })
-  updatedAt: Date;
+  updatedAt!: Date;
 }
