@@ -46,6 +46,8 @@ export interface Preview {
   problem: string | null;
 }
 
+const BLUR_FAILED = "BlurFailedError";
+
 export type DeviceKind = "camera" | "microphone";
 
 export function explainDevice(kind: DeviceKind, error: unknown): string {
@@ -56,6 +58,8 @@ export function explainDevice(kind: DeviceKind, error: unknown): string {
       return `No ${kind} was found. Plug one in, then turn it on here.`;
     case "NotReadableError":
       return `Another app is using your ${kind}. Close it, then turn it on here.`;
+    case BLUR_FAILED:
+      return "Background blur didn't start, so your camera was left off. Turning it on again will show your background.";
     default:
       return `Your ${kind} didn't start. Try turning it on again.`;
   }
@@ -94,6 +98,18 @@ export async function setBlur(track: LocalVideoTrack, on: boolean): Promise<void
   const { BackgroundProcessor, supportsBackgroundProcessors } = await import("@livekit/track-processors");
   if (!supportsBackgroundProcessors()) throw new Error("Background blur is not supported");
   await track.setProcessor(BackgroundProcessor({ mode: "background-blur", blurRadius: 12 }));
+}
+
+/** Opens a camera whose picture is never shown without blur. If blur fails, the camera is closed. */
+export async function openBlurredCamera(deviceId?: string): Promise<LocalVideoTrack> {
+  const track = await openCamera(deviceId);
+  try {
+    await setBlur(track, true);
+    return track;
+  } catch {
+    track.stop();
+    throw Object.assign(new Error("Background blur failed"), { name: BLUR_FAILED });
+  }
 }
 
 export const canShareScreen = () => "getDisplayMedia" in (navigator.mediaDevices ?? {});

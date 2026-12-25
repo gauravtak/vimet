@@ -3,6 +3,8 @@ import { getSession, setSession, type Session } from "./session";
 export interface Room {
   id: string;
   name: string;
+  /** While locked, only the host can join. */
+  locked: boolean;
   createdAt: string;
 }
 
@@ -17,6 +19,7 @@ export interface Seat {
   url: string;
   token: string;
   role: Role;
+  locked: boolean;
 }
 
 export class ApiError extends Error {
@@ -64,6 +67,7 @@ export const api = {
   createRoom: (name: string) => request<Room>("POST", "/rooms", { name }),
   getRoom: (id: string) => request<RoomDetails>("GET", `/rooms/${encodeURIComponent(id)}`),
   deleteRoom: (id: string) => request<void>("DELETE", `/rooms/${id}`),
+  setLocked: (id: string, locked: boolean) => request<Room>("PATCH", `/rooms/${id}`, { locked }),
   joinRoom: (id: string, displayName: string) =>
     request<Seat>("POST", `/rooms/${id}/join`, { displayName }),
   removeParticipant: (id: string, identity: string) =>

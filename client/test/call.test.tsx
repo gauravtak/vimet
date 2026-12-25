@@ -4,17 +4,29 @@ import { ConnectionQuality, ConnectionState, ParticipantEvent, RoomEvent, Track 
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Call } from "../src/call/Call";
-import { api, ApiError, type Role } from "../src/lib/api";
-import { details, FakeRoom, FakeTrack, namedError } from "./fakes";
+import { api, ApiError, type Role, type Seat } from "../src/lib/api";
+import { openBlurredCamera } from "../src/lib/media";
+import { details, FakeRoom, FakeTrack, namedError, videoTrack } from "./fakes";
 import { screen as size } from "./setup";
+
+vi.mock("../src/lib/media", async (original) => ({
+  ...(await original<object>()),
+  openBlurredCamera: vi.fn(),
+}));
 
 let room: FakeRoom;
 beforeEach(() => void (room = new FakeRoom()));
 
-const open = (role: Role = "member") =>
+const open = (role: Role = "member", { locked = false, blurred = false } = {}) =>
   render(
     <MemoryRouter>
-      <Call room={room.asRoom()} details={details} role={role} />
+      <Call
+        room={room.asRoom()}
+        details={details}
+        seat={{ url: "", token: "", role, locked } satisfies Seat}
+        blurred={blurred}
+        problem=""
+      />
     </MemoryRouter>,
   );
 const button = (name: string) => screen.getByRole("button", { name });
@@ -175,6 +187,90 @@ describe("controls", () => {
   });
 });
 
+describe("locking the room", () => {
+  it("is offered only to the host", async () => {
+    open();
+    await click("People");
+    expect(screen.queryByRole("button", { name: "Lock room" })).not.toBeInTheDocument();
+  });
+
+  it("locks and unlocks", async () => {
+    const setLocked = vi.spyOn(api, "setLocked").mockResolvedValue(details);
+    vi.spyOn(api, "removeParticipant").mockResolvedValue(undefined);
+    room.join("ravi", "Ravi");
+    open("host");
+    await click("People");
+    await click("Lock room");
+    expect(setLocked).toHaveBeenLastCalledWith(details.id, true);
+    expect(await screen.findByText(/Nobody new can join/)).toBeVisible();
+    await click("Remove Ravi");
+    expect(screen.queryByText(/Lock the room to stop/)).not.toBeInTheDocument();
+    await click("Unlock room");
+    expect(setLocked).toHaveBeenLastCalledWith(details.id, false);
+    expect(await screen.findByRole("button", { name: "Lock room" })).toBeVisible();
+  });
+
+  it("stays as it was when the change fails", async () => {
+    vi.spyOn(api, "setLocked").mockRejectedValue(new ApiError(0, "Offline"));
+    open("host");
+    await click("People");
+    await click("Lock room");
+    expect(await screen.findByText("Offline")).toBeVisible();
+    expect(button("Lock room")).toBeVisible();
+  });
+
+  it("reminds a host who is waiting alone", async () => {
+    vi.spyOn(api, "setLocked").mockResolvedValue(details);
+    open("host", { locked: true });
+    expect(screen.getByText("This room is locked, so nobody can join.")).toBeVisible();
+    await click("Unlock room");
+    expect(await screen.findByText(/Send them the link/)).toBeVisible();
+  });
+});
+
+describe("turning on the camera after choosing blur", () => {
+  const camera = () => room.localParticipant;
+
+  it("publishes it already blurred, once", async () => {
+    const track = videoTrack();
+    let finish!: (value: typeof track) => void;
+    vi.mocked(openBlurredCamera).mockReset().mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    open("member", { blurred: true });
+    await click("Turn on camera");
+    await click("Turn on camera");
+    expect(openBlurredCamera).toHaveBeenCalledTimes(1);
+    camera().publishTrack.mockImplementation(async () => void camera().set(Track.Source.Camera, true));
+    await act(async () => finish(track));
+    expect(camera().publishTrack).toHaveBeenCalledWith(track);
+    await click("Turn off camera");
+    expect(camera().setCameraEnabled).toHaveBeenCalledWith(false);
+  });
+
+  it("shows the background only after saying that blur failed", async () => {
+    vi.mocked(openBlurredCamera).mockReset().mockRejectedValue(namedError("BlurFailedError"));
+    open("member", { blurred: true });
+    await click("Turn on camera");
+    expect(await screen.findByText(/your camera was left off/)).toBeVisible();
+    expect(camera().setCameraEnabled).not.toHaveBeenCalled();
+    await click("Turn on camera");
+    expect(camera().setCameraEnabled).toHaveBeenCalledWith(true);
+  });
+
+  it("closes the camera if it can't be sent, or the call has ended", async () => {
+    const track = videoTrack();
+    vi.mocked(openBlurredCamera).mockReset().mockResolvedValue(track);
+    camera().publishTrack.mockRejectedValue(new Error("publish"));
+    open("member", { blurred: true });
+    await click("Turn on camera");
+    expect(await screen.findByText(/didn't start/)).toBeVisible();
+    expect(track.stop).toHaveBeenCalledTimes(1);
+    room.state = ConnectionState.Disconnected;
+    await click("Turn on camera");
+    await waitFor(() => expect(track.stop).toHaveBeenCalledTimes(2));
+    expect(camera().publishTrack).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("screen sharing", () => {
   it("shows someone's screen whole, beside everyone", () => {
     const ravi = room.join("ravi", "Ravi");
@@ -306,6 +402,7 @@ describe("panels", () => {
     expect(screen.queryByRole("button", { name: "Remove Asha" })).not.toBeInTheDocument();
     await click("Remove Ravi");
     expect(api.removeParticipant).toHaveBeenCalledWith(details.id, "ravi");
+    expect(await screen.findByText(/Lock the room to stop them coming back/)).toBeVisible();
     await click("Remove Ravi");
     expect(await screen.findByText("Offline")).toBeVisible();
   });

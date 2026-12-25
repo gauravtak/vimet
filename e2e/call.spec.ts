@@ -118,13 +118,25 @@ test("two people see each other quickly, chat, share a screen and leave", async 
   await expect(asha.getByText("Nobody else is here yet")).toBeVisible();
 });
 
-test("the host can remove a guest", async ({ browser }) => {
+test("the host can remove a guest and lock the room behind them", async ({ browser }) => {
   const asha = await host(browser);
   const ravi = await guest(browser, asha.url(), "Ravi");
   await seesVideoOf(ravi, /^Asha/);
   await asha.getByRole("button", { name: "People" }).click();
   await asha.getByRole("button", { name: "Remove Ravi" }).click();
   await expect(ravi.getByRole("heading", { name: "The host removed you from the call" })).toBeVisible();
+
+  await asha.getByRole("button", { name: "Lock room" }).click();
+  await expect(asha.getByText("Nobody new can join, even with the link.")).toBeVisible();
+  await ravi.getByRole("button", { name: "Rejoin" }).click();
+  await ravi.getByLabel("Your name").fill("Someone else");
+  await ravi.getByRole("button", { name: "Join call" }).click();
+  await expect(ravi.getByRole("alert")).toContainText("The host has locked this room");
+
+  await asha.getByLabel("People").getByRole("button", { name: "Unlock room" }).click();
+  await expect(asha.getByRole("button", { name: "Lock room" })).toBeVisible();
+  await ravi.getByRole("button", { name: "Join call" }).click();
+  await seesVideoOf(ravi, /^Asha/);
 });
 
 test("a third person joins and everyone sees everyone", async ({ browser }) => {
@@ -135,4 +147,21 @@ test("a third person joins and everyone sees everyone", async ({ browser }) => {
   await seesVideoOf(mia, /^Asha/);
   await seesVideoOf(ravi, "Mia");
   await seesVideoOf(asha, "Mia");
+});
+
+test("background blur survives restarting the camera and reaches the call", async ({ browser }) => {
+  const asha = await host(browser);
+  const ravi = await newPerson(browser);
+  await ravi.goto(asha.url());
+  await ravi.getByLabel("Your name").fill("Ravi");
+  const blur = ravi.getByRole("button", { name: "Blur background" });
+  await blur.click();
+  await expect(blur).toHaveAttribute("aria-pressed", "true");
+  await ravi.getByRole("button", { name: "Turn off camera" }).click();
+  await ravi.getByRole("button", { name: "Turn on camera" }).click();
+  await expect(blur).toHaveAttribute("aria-pressed", "true");
+  await ravi.getByRole("button", { name: "Join call" }).click();
+  await seesVideoOf(asha, "Ravi");
+  await ravi.getByRole("button", { name: "Settings" }).click();
+  await expect(ravi.getByRole("button", { name: "Stop blurring background" })).toBeVisible();
 });

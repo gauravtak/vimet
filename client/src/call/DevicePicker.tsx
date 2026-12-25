@@ -6,9 +6,10 @@ interface Props {
   kind: MediaDeviceKind;
   track?: LocalTrack | null;
   onPick: (deviceId: string) => void;
+  disabled?: boolean;
 }
 
-export function DevicePicker({ label, kind, track, onPick }: Props) {
+export function DevicePicker({ label, kind, track, onPick, disabled }: Props) {
   const id = useId();
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [current, setCurrent] = useState("");
@@ -42,6 +43,7 @@ export function DevicePicker({ label, kind, track, onPick }: Props) {
       <select
         id={id}
         value={current}
+        disabled={disabled}
         onChange={(event) => {
           setCurrent(event.target.value);
           onPick(event.target.value);

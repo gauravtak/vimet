@@ -1,6 +1,6 @@
 import type { Participant } from "livekit-client";
-import { MicOff, UserX } from "lucide-react";
-import { CopyLink } from "../ui/kit";
+import { Lock, LockOpen, MicOff, UserX } from "lucide-react";
+import { Button, CopyLink } from "../ui/kit";
 import { nameOf, roleOf, useParticipant } from "./people";
 import { ToggleButton } from "./ToggleButton";
 
@@ -9,8 +9,10 @@ const roleNames = { host: "Host", member: "", guest: "Guest" };
 interface Props {
   roomId: string;
   people: Participant[];
-  /** Present only for the host. */
+  locked: boolean;
+  /** These two are present only for the host. */
   onRemove?: (participant: Participant) => void;
+  onLock?: (locked: boolean) => void;
 }
 
 function Person({ participant, onRemove }: { participant: Participant } & Pick<Props, "onRemove">) {
@@ -30,10 +32,17 @@ function Person({ participant, onRemove }: { participant: Participant } & Pick<P
   );
 }
 
-export function PeopleList({ roomId, people, onRemove }: Props) {
+export function PeopleList({ roomId, people, locked, onRemove, onLock }: Props) {
   return (
     <>
       <CopyLink roomId={roomId} look="primary" />
+      {onLock && (
+        <Button look="quiet" onClick={() => onLock(!locked)}>
+          {locked ? <LockOpen className="size-5" aria-hidden /> : <Lock className="size-5" aria-hidden />}
+          {locked ? "Unlock room" : "Lock room"}
+        </Button>
+      )}
+      {onLock && locked && <p className="text-muted">Nobody new can join, even with the link.</p>}
       <ul className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
         {people.map((participant) => (
           <Person key={participant.identity} participant={participant} onRemove={onRemove} />

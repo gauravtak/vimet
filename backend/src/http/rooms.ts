@@ -24,7 +24,9 @@ const guest = z.object({
     .max(30, "Use 30 characters or fewer for your name."),
 });
 
-const publicRoom = ({ id, name, createdAt }: Room) => ({ id, name, createdAt });
+const lock = z.object({ locked: z.boolean("Say whether to lock the room.") });
+
+const publicRoom = ({ id, name, locked, createdAt }: Room) => ({ id, name, locked, createdAt });
 
 export function roomsRouter(
   db: DataSource,
@@ -71,9 +73,22 @@ export function roomsRouter(
 
   router.delete("/:id", requireUser(secret), async (req, res) => {
     const room = await findOwnRoom(req.params.id, res.locals.userId);
-    await media.closeRoom(room.id);
+    // Deleted first, so nobody can join while the call is being closed.
     await rooms.delete(room.id);
+    try {
+      await media.closeRoom(room.id);
+    } catch (error) {
+      // The link is already dead. A call that can't be reached closes once everyone leaves.
+      console.error(error);
+    }
     res.status(204).end();
+  });
+
+  router.patch("/:id", requireUser(secret), async (req, res) => {
+    const room = await findOwnRoom(req.params.id, res.locals.userId);
+    const { locked } = lock.parse(req.body);
+    await rooms.update(room.id, { locked });
+    res.json(publicRoom({ ...room, locked }));
   });
 
   router.post("/:id/join", joinLimit, allowGuests(secret), async (req, res) => {
@@ -95,6 +110,10 @@ export function roomsRouter(
       };
     }
 
+    if (room.locked && person.role !== "host") {
+      throw new HttpError(403, "The host has locked this room, so nobody new can join.");
+    }
+
     let hasSpace: boolean;
     try {
       hasSpace = await media.hasSpace(room.id);
@@ -108,6 +127,7 @@ export function roomsRouter(
       url: media.url,
       token: await media.createToken({ roomId: room.id, ...person }),
       role: person.role,
+      locked: room.locked,
     });
   });
 

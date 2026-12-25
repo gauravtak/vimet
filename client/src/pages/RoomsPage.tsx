@@ -9,7 +9,10 @@ function RoomRow({ room, onDelete }: { room: Room; onDelete: (room: Room) => Pro
   const [asking, setAsking] = useState(false);
   return (
     <li className="flex flex-col gap-4 border-t border-line py-5 sm:flex-row sm:items-center sm:justify-between">
-      <h2 className="min-w-0 text-2xl font-semibold break-words">{room.name}</h2>
+      <h2 className="min-w-0 text-2xl font-semibold break-words">
+        {room.name}
+        {room.locked && <span className="ml-3 font-sans text-base font-normal text-muted">Locked</span>}
+      </h2>
       {asking ? (
         <div className="flex flex-wrap items-center gap-2">
           <p className="mr-2">Delete this room? Its link will stop working.</p>

@@ -1,10 +1,10 @@
-import { DisconnectReason, RoomEvent, type Room } from "livekit-client";
+import { DisconnectReason, RoomEvent, type LocalTrack, type Room } from "livekit-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { Call } from "../call/Call";
-import { Lobby } from "../call/Lobby";
-import { api, ApiError, messageOf, type Role, type RoomDetails } from "../lib/api";
-import { createRoom, type Preview } from "../lib/media";
+import { Lobby, type Choices } from "../call/Lobby";
+import { api, ApiError, messageOf, type RoomDetails, type Seat } from "../lib/api";
+import { createRoom } from "../lib/media";
 import { Button, ButtonLink, Logo } from "../ui/kit";
 import { MissingPage } from "./MissingPage";
 
@@ -14,12 +14,13 @@ const endings: Partial<Record<DisconnectReason, string>> = {
   [DisconnectReason.ROOM_DELETED]: "The host ended the call",
 };
 
-type Stage = { name: "lobby" } | { name: "call"; role: Role } | { name: "ended"; reason?: DisconnectReason };
+type Stage = { name: "lobby" } | { name: "call"; seat: Seat; blurred: boolean } | { name: "ended"; reason?: DisconnectReason };
 
 function Meeting({ details, onRestart }: { details: RoomDetails; onRestart: () => void }) {
   const [room] = useState<Room>(createRoom);
   const [stage, setStage] = useState<Stage>({ name: "lobby" });
 
+  const [problem, setProblem] = useState("");
   const gone = useRef(false);
 
   useEffect(() => {
@@ -41,21 +42,32 @@ function Meeting({ details, onRestart }: { details: RoomDetails; onRestart: () =
   }, [room, details.mediaUrl]);
 
   const join = useCallback(
-    async (displayName: string, { video, audio }: Preview, handOver: () => void) => {
+    async (displayName: string, { video, audio, blurred }: Choices, handOver: () => void) => {
       const seat = await api.joinRoom(details.id, displayName);
       if (gone.current) return;
       await room.connect(seat.url, seat.token);
       handOver();
-      setStage({ name: "call", role: seat.role });
-      for (const track of [audio, video]) {
-        if (track) void room.localParticipant.publishTrack(track);
-      }
+      setStage({ name: "call", seat, blurred });
+
+      const publish = async (track: LocalTrack | null) => {
+        try {
+          if (track) await room.localParticipant.publishTrack(track);
+          return true;
+        } catch {
+          track!.stop();
+          return false;
+        }
+      };
+      const [heard, seen] = await Promise.all([publish(audio), publish(video)]);
+      if (!heard && !seen) setProblem("Others can't see or hear you. Turn on your camera and microphone again.");
+      else if (!heard) setProblem("Others can't hear you. Turn on your microphone again.");
+      else if (!seen) setProblem("Others can't see you. Turn on your camera again.");
     },
     [room, details.id],
   );
 
   if (stage.name === "lobby") return <Lobby details={details} onJoin={join} />;
-  if (stage.name === "call") return <Call room={room} details={details} role={stage.role} />;
+  if (stage.name === "call") return <Call room={room} details={details} seat={stage.seat} blurred={stage.blurred} problem={problem} />;
   return (
     <main className="mx-auto flex min-h-dvh max-w-xl flex-col items-start justify-center gap-6 p-6">
       <Logo />

@@ -145,6 +145,12 @@ describe("rooms", () => {
     expect(screen.getByRole("heading", { name: "Other" })).toBeVisible();
   });
 
+  it("marks locked rooms", async () => {
+    vi.spyOn(api, "listRooms").mockResolvedValue([{ ...details, locked: true }]);
+    open("/rooms");
+    expect(await screen.findByText("Locked")).toBeVisible();
+  });
+
   it("logs out", async () => {
     vi.spyOn(api, "listRooms").mockResolvedValue([]);
     open("/rooms");

@@ -8,6 +8,7 @@ import { CreateRoomTable1771746873538 } from "./migrations/1771746873538-CreateR
 import { AddColumnNameToRoomTable1772873215164 } from "./migrations/1772873215164-AddColumnNameToRoomTable.js";
 import { CreateRoomParticipantTable1772874686738 } from "./migrations/1772874686738-CreateRoomParticipantTable.js";
 import { AddRoomHostIndex1798155000000 } from "./migrations/1798155000000-AddRoomHostIndex.js";
+import { AddRoomLock1798186000000 } from "./migrations/1798186000000-AddRoomLock.js";
 
 type DbEnv = Pick<Env, "DB_HOST" | "DB_PORT" | "DB_USER" | "DB_PASSWORD" | "DB_NAME">;
 
@@ -27,6 +28,7 @@ export function createDataSource(env: DbEnv): DataSource {
       AddColumnNameToRoomTable1772873215164,
       CreateRoomParticipantTable1772874686738,
       AddRoomHostIndex1798155000000,
+      AddRoomLock1798186000000,
     ],
   });
 }

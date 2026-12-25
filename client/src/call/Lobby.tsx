@@ -4,17 +4,22 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { ApiError, messageOf, type RoomDetails } from "../lib/api";
 import { roomPath } from "../lib/links";
-import { explainDevice, openCamera, openMicrophone, openPreview, setBlur, type DeviceKind, type Preview } from "../lib/media";
+import { explainDevice, openCamera, openBlurredCamera, openMicrophone, openPreview, setBlur, type DeviceKind, type Preview } from "../lib/media";
 import { useSession } from "../lib/session";
 import { Button, Field, Logo, Problem } from "../ui/kit";
 import { DevicePicker } from "./DevicePicker";
 import { ToggleButton } from "./ToggleButton";
 import { VideoView } from "./VideoView";
 
+export interface Choices extends Preview {
+  /** Whether to blur the background, including when the camera is turned on later. */
+  blurred: boolean;
+}
+
 interface Props {
   details: RoomDetails;
   /** Call `handOver` once the call owns the tracks, so closing the lobby leaves them on. */
-  onJoin: (displayName: string, preview: Preview, handOver: () => void) => Promise<void>;
+  onJoin: (displayName: string, choices: Choices, handOver: () => void) => Promise<void>;
 }
 
 const nothing: Preview = { video: null, audio: null, problem: null };
@@ -27,6 +32,9 @@ export function Lobby({ details, onJoin }: Props) {
   const [problem, setProblem] = useState("");
   // Tracks are handed to the call on joining. Until then, leaving this page turns them off.
   const held = useRef<Preview>(nothing);
+  const [changing, setChanging] = useState(false);
+  const busy = useRef(false);
+  const gone = useRef(false);
 
   const hold = (next: Preview) => {
     held.current = next;
@@ -35,6 +43,7 @@ export function Lobby({ details, onJoin }: Props) {
 
   useEffect(() => {
     let live = true;
+    gone.current = false;
     void openPreview().then((opened) => {
       if (live) return hold(opened);
       opened.video?.stop();
@@ -42,30 +51,49 @@ export function Lobby({ details, onJoin }: Props) {
     });
     return () => {
       live = false;
+      gone.current = true;
       held.current.video?.stop();
       held.current.audio?.stop();
     };
   }, []);
 
-  const swap = async (kind: DeviceKind, open: null | (() => Promise<LocalVideoTrack | LocalAudioTrack>)) => {
-    const slot = kind === "camera" ? "video" : "audio";
-    held.current[slot]?.stop();
-    if (slot === "video") setBlurred(false);
-    try {
-      hold({ ...held.current, [slot]: open && (await open()), problem: null });
-    } catch (error) {
-      hold({ ...held.current, [slot]: null, problem: explainDevice(kind, error) });
-    }
+  /** Runs one device change at a time, so none can be left running behind another. */
+  const change = async (work: () => Promise<void>) => {
+    if (busy.current) return;
+    busy.current = true;
+    setChanging(true);
+    await work();
+    busy.current = false;
+    setChanging(false);
   };
 
-  const toggleBlur = async (track: LocalVideoTrack) => {
-    try {
-      await setBlur(track, !blurred);
-      setBlurred(!blurred);
-    } catch {
-      hold({ ...held.current, problem: "Background blur doesn't work in this browser." });
-    }
-  };
+  const swap = (kind: DeviceKind, open: null | (() => Promise<LocalVideoTrack | LocalAudioTrack>)) =>
+    change(async () => {
+      const slot = kind === "camera" ? "video" : "audio";
+      held.current[slot]?.stop();
+      try {
+        if (!open) return hold({ ...held.current, [slot]: null, problem: null });
+        const opened = await open();
+        if (gone.current) return opened.stop();
+        hold({ ...held.current, [slot]: opened, problem: null });
+      } catch (error) {
+        // After a failure, the message explains that the next try will be without blur.
+        if (slot === "video") setBlurred(false);
+        hold({ ...held.current, [slot]: null, problem: explainDevice(kind, error) });
+      }
+    });
+
+  const startCamera = (deviceId?: string) => (blurred ? openBlurredCamera(deviceId) : openCamera(deviceId));
+
+  const toggleBlur = (track: LocalVideoTrack) =>
+    change(async () => {
+      try {
+        await setBlur(track, !blurred);
+        setBlurred(!blurred);
+      } catch {
+        hold({ ...held.current, problem: "Background blur doesn't work in this browser." });
+      }
+    });
 
   const join = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -73,7 +101,7 @@ export function Lobby({ details, onJoin }: Props) {
     setJoining(true);
     setProblem("");
     try {
-      await onJoin(name, held.current, () => (held.current = nothing));
+      await onJoin(name, { ...held.current, blurred }, () => (held.current = nothing));
     } catch (error) {
       setProblem(error instanceof ApiError ? messageOf(error) : "The call didn't connect. Check your connection and try again.");
       setJoining(false);
@@ -81,6 +109,7 @@ export function Lobby({ details, onJoin }: Props) {
   };
 
   const { video, audio, problem: deviceProblem } = preview ?? nothing;
+  const waiting = !preview || changing || joining;
 
   return (
     <div className="mx-auto min-h-dvh max-w-6xl px-5 pb-10 sm:px-8">
@@ -100,18 +129,18 @@ export function Lobby({ details, onJoin }: Props) {
                 label={audio ? "Turn off microphone" : "Turn on microphone"}
                 icon={audio ? Mic : MicOff}
                 off={!audio}
-                disabled={!preview}
+                disabled={waiting}
                 onClick={() => swap("microphone", audio ? null : openMicrophone)}
               />
               <ToggleButton
                 label={video ? "Turn off camera" : "Turn on camera"}
                 icon={video ? Camera : CameraOff}
                 off={!video}
-                disabled={!preview}
-                onClick={() => swap("camera", video ? null : openCamera)}
+                disabled={waiting}
+                onClick={() => swap("camera", video ? null : startCamera)}
               />
               {video && (
-                <ToggleButton label="Blur background" icon={ScanFace} pressed={blurred} onClick={() => toggleBlur(video)} />
+                <ToggleButton label="Blur background" icon={ScanFace} pressed={blurred} disabled={waiting} onClick={() => toggleBlur(video)} />
               )}
             </div>
           </div>
@@ -125,12 +154,12 @@ export function Lobby({ details, onJoin }: Props) {
           ) : (
             <Field label="Your name" name="name" autoComplete="nickname" maxLength={30} required />
           )}
-          {video && <DevicePicker label="Camera" kind="videoinput" track={video} onPick={(id) => swap("camera", () => openCamera(id))} />}
+          {video && <DevicePicker label="Camera" kind="videoinput" track={video} onPick={(id) => swap("camera", () => startCamera(id))} disabled={waiting} />}
           {audio && (
-            <DevicePicker label="Microphone" kind="audioinput" track={audio} onPick={(id) => swap("microphone", () => openMicrophone(id))} />
+            <DevicePicker label="Microphone" kind="audioinput" track={audio} onPick={(id) => swap("microphone", () => openMicrophone(id))} disabled={waiting} />
           )}
           <Problem>{problem}</Problem>
-          <Button type="submit" disabled={joining || !preview}>
+          <Button type="submit" disabled={waiting}>
             {joining ? "Joining…" : "Join call"}
           </Button>
           {!session && (

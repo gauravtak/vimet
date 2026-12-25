@@ -1,7 +1,7 @@
 import * as livekit from "livekit-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as processors from "@livekit/track-processors";
-import { canShareScreen, createRoom, explainDevice, openPreview, setBlur } from "../src/lib/media";
+import { canShareScreen, createRoom, explainDevice, openBlurredCamera, openPreview, setBlur } from "../src/lib/media";
 import { audioTrack, namedError, videoTrack } from "./fakes";
 
 vi.mock("livekit-client", async (original) => ({
@@ -73,6 +73,27 @@ describe("blur", () => {
   it("fails clearly where it isn't supported", async () => {
     vi.mocked(processors.supportsBackgroundProcessors).mockReturnValue(false);
     await expect(setBlur(videoTrack(), true)).rejects.toThrow("not supported");
+  });
+});
+
+describe("opening a blurred camera", () => {
+  beforeEach(() => void vi.mocked(processors.supportsBackgroundProcessors).mockReturnValue(true));
+
+  it("returns it only once it is blurred", async () => {
+    const track = videoTrack();
+    vi.mocked(livekit.createLocalVideoTrack).mockResolvedValue(track);
+    expect(await openBlurredCamera("two")).toBe(track);
+    expect(livekit.createLocalVideoTrack).toHaveBeenLastCalledWith(expect.objectContaining({ deviceId: "two" }));
+    expect(track.setProcessor).toHaveBeenCalled();
+  });
+
+  it("closes the camera if blur fails", async () => {
+    const track = videoTrack();
+    track.setProcessor.mockRejectedValue(new Error("no model"));
+    vi.mocked(livekit.createLocalVideoTrack).mockResolvedValue(track);
+    const error = await openBlurredCamera().catch((reason) => reason);
+    expect(track.stop).toHaveBeenCalled();
+    expect(explainDevice("camera", error)).toMatch(/your camera was left off/);
   });
 });
 

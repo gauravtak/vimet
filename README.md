@@ -2,6 +2,8 @@
 
 Video calls that open from a link, for up to 50 people. Includes screen sharing, chat, background blur and guest joining.
 
+Hosts can remove people and lock the room, so nobody new can join.
+
 ## Run it locally
 
 You need Node 22.18 or later and Docker.

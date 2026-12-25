@@ -139,6 +139,7 @@ describe("api", () => {
       [() => api.listRooms(), "GET", "/rooms"],
       [() => api.getRoom("a/b"), "GET", "/rooms/a%2Fb"],
       [() => api.deleteRoom("1"), "DELETE", "/rooms/1"],
+      [() => api.setLocked("1", true), "PATCH", "/rooms/1"],
       [() => api.joinRoom("1", "Ravi"), "POST", "/rooms/1/join"],
       [() => api.removeParticipant("1", "guest 2"), "DELETE", "/rooms/1/participants/guest%202"],
     ];

@@ -15,10 +15,11 @@ vi.mock("../src/lib/media", async (original) => ({
   openPreview: vi.fn(),
   openCamera: vi.fn(),
   openMicrophone: vi.fn(),
+  openBlurredCamera: vi.fn(),
   setBlur: vi.fn(),
 }));
 
-const seat: Seat = { url: "ws://media.test", token: "seat", role: "guest" };
+const seat: Seat = { url: "ws://media.test", token: "seat", role: "guest", locked: false };
 let room: FakeRoom;
 let video: ReturnType<typeof videoTrack>;
 let audio: ReturnType<typeof audioTrack>;
@@ -147,6 +148,59 @@ describe("lobby", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("doesn't work in this browser");
   });
 
+  it("stops a camera that finishes starting after the person has left", async () => {
+    let finish!: (track: ReturnType<typeof videoTrack>) => void;
+    vi.mocked(media.openCamera).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const { unmount } = open();
+    await click("Turn off camera");
+    await click("Turn on camera");
+    unmount();
+    const late = videoTrack();
+    await act(async () => finish(late));
+    expect(late.stop).toHaveBeenCalled();
+  });
+
+  it("starts one camera however often it is clicked, and waits for it before joining", async () => {
+    let finish!: (track: ReturnType<typeof videoTrack>) => void;
+    vi.mocked(media.openCamera).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    open();
+    await click("Turn off camera");
+    const turnOn = await button("Turn on camera");
+    act(() => {
+      turnOn.click();
+      turnOn.click();
+    });
+    expect(media.openCamera).toHaveBeenCalledTimes(1);
+    expect(turnOn).toBeDisabled();
+    expect(await button("Join call")).toBeDisabled();
+    await act(async () => finish(videoTrack()));
+    expect(await button("Join call")).toBeEnabled();
+  });
+
+  it("keeps blur when the camera changes or restarts", async () => {
+    vi.mocked(media.openBlurredCamera).mockImplementation(async () => videoTrack());
+    open();
+    await click("Blur background");
+    await userEvent.selectOptions(await screen.findByLabelText("Camera"), "External");
+    expect(media.openBlurredCamera).toHaveBeenCalledWith("two");
+    await waitFor(async () => expect(await button("Blur background")).toHaveAttribute("aria-pressed", "true"));
+    await click("Turn off camera");
+    await click("Turn on camera");
+    await waitFor(async () => expect(await button("Blur background")).toHaveAttribute("aria-pressed", "true"));
+    expect(media.openCamera).not.toHaveBeenCalled();
+  });
+
+  it("leaves the camera off if blur can't be kept", async () => {
+    vi.mocked(media.openBlurredCamera).mockRejectedValue(namedError("BlurFailedError"));
+    open();
+    await click("Blur background");
+    await click("Turn off camera");
+    await click("Turn on camera");
+    expect(await screen.findByRole("alert")).toHaveTextContent("your camera was left off");
+    await click("Turn on camera");
+    expect(media.openCamera).toHaveBeenCalled();
+  });
+
   it("switches device, and keeps the list current", async () => {
     open();
     const camera = await screen.findByLabelText("Camera");
@@ -210,6 +264,21 @@ describe("joining", () => {
     expect(await screen.findByText(/The call didn't connect/)).toBeVisible();
     await click("Join call");
     expect(await button("Leave call")).toBeVisible();
+  });
+
+  it.each([
+    [true, true, "Others can't see or hear you."],
+    [true, false, "Others can't hear you."],
+    [false, true, "Others can't see you."],
+  ])("says when others can't see or hear you (audio %s, video %s)", async (audioFails, videoFails, message) => {
+    room.localParticipant.publishTrack.mockImplementation(async (track: unknown) => {
+      if (track === audio ? audioFails : videoFails) throw new Error("publish");
+    });
+    open();
+    await joinAs("Ravi");
+    expect(await screen.findByText(new RegExp(message))).toBeVisible();
+    expect(audio.stop).toHaveBeenCalledTimes(audioFails ? 1 : 0);
+    expect(video.stop).toHaveBeenCalledTimes(videoFails ? 1 : 0);
   });
 
   it("doesn't join after the person has left", async () => {

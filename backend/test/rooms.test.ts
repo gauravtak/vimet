@@ -61,6 +61,44 @@ describe("managing rooms", () => {
   });
 });
 
+describe("deleting a room while the media server is down", () => {
+  it("still ends the link", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { api, client, signUp, createRoom } = setup(db);
+    const host = await signUp("host");
+    const room = await createRoom(host.auth);
+    client.deleteRoom.mockRejectedValue(new Error("ECONNREFUSED"));
+    expect((await api.delete(`/api/v1/rooms/${room.id}`).set("Authorization", host.auth)).status).toBe(204);
+    expect((await api.get(`/api/v1/rooms/${room.id}`)).status).toBe(404);
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+});
+
+describe("locking a room", () => {
+  it("keeps out everyone but the host until it is unlocked", async () => {
+    const { api, signUp, createRoom } = setup(db);
+    const host = await signUp("host");
+    const member = await signUp("member");
+    const room = await createRoom(host.auth);
+    const path = `/api/v1/rooms/${room.id}`;
+    const setLock = (auth: string, locked: unknown) => api.patch(path).set("Authorization", auth).send({ locked });
+
+    expect((await setLock(member.auth, true)).status).toBe(403);
+    expect((await setLock(host.auth, "yes")).status).toBe(400);
+    expect((await setLock(host.auth, true)).body).toMatchObject({ id: room.id, locked: true });
+
+    const guest = await api.post(`${path}/join`).send({ displayName: "Ravi" });
+    expect(guest.status).toBe(403);
+    expect(guest.body.message).toMatch(/locked this room/);
+    expect((await api.post(`${path}/join`).set("Authorization", member.auth)).status).toBe(403);
+    expect((await api.post(`${path}/join`).set("Authorization", host.auth)).body).toMatchObject({ role: "host", locked: true });
+
+    await setLock(host.auth, false);
+    expect((await api.post(`${path}/join`).send({ displayName: "Ravi" })).body.locked).toBe(false);
+  });
+});
+
 describe("joining", () => {
   it("gives guests a seat under the name they typed", async () => {
     const { api, client, signUp, createRoom } = setup(db);

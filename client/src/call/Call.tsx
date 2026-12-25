@@ -1,9 +1,9 @@
 import { ConnectionState, RoomEvent, Track, type Participant, type Room } from "livekit-client";
 import { Camera, CameraOff, MessageSquare, Mic, MicOff, MonitorUp, PhoneOff, Settings as Gear, Users } from "lucide-react";
-import { useEffect, useState } from "react";
-import { api, messageOf, type Role, type RoomDetails } from "../lib/api";
+import { useEffect, useRef, useState } from "react";
+import { api, messageOf, type RoomDetails, type Seat } from "../lib/api";
 import { useEvents, useNotice } from "../lib/hooks";
-import { canShareScreen, explainDevice, type DeviceKind } from "../lib/media";
+import { canShareScreen, explainDevice, openBlurredCamera, type DeviceKind } from "../lib/media";
 import { Button, CopyLink } from "../ui/kit";
 import { Chat } from "./Chat";
 import { Panel } from "./Panel";
@@ -56,7 +56,17 @@ function useArrivals(room: Room, notify: (text: string) => void) {
   }, [room, notify]);
 }
 
-export function Call({ room, details, role }: { room: Room; details: RoomDetails; role: Role }) {
+interface Props {
+  room: Room;
+  details: RoomDetails;
+  seat: Seat;
+  /** Whether blur was on in the lobby. */
+  blurred: boolean;
+  /** Something that went wrong while joining. */
+  problem: string;
+}
+
+export function Call({ room, details, seat, blurred, problem }: Props) {
   useEvents(room, changes);
   useParticipant(room.localParticipant);
   const [panel, setPanel] = useState<PanelName | null>(null);
@@ -64,6 +74,14 @@ export function Call({ room, details, role }: { room: Room; details: RoomDetails
   const [read, setRead] = useState(0);
   const { messages, send } = useChat(room);
   useArrivals(room, notify);
+  const [locked, setLocked] = useState(seat.locked);
+  const isHost = seat.role === "host";
+  const blurFirst = useRef(blurred);
+  const openingCamera = useRef(false);
+
+  useEffect(() => {
+    if (problem) notify(problem);
+  }, [problem, notify]);
 
   const me = room.localParticipant;
   const remotes = [...room.remoteParticipants.values()];
@@ -75,9 +93,30 @@ export function Call({ room, details, role }: { room: Room; details: RoomDetails
     setPanel(name === panel ? null : name);
   };
 
+  /** The first time the camera is turned on, it must already be blurred when others see it. */
+  const publishBlurred = async () => {
+    if (openingCamera.current) return;
+    openingCamera.current = true;
+    try {
+      const track = await openBlurredCamera();
+      if (room.state === ConnectionState.Disconnected) return track.stop();
+      await me.publishTrack(track).catch((error) => {
+        track.stop();
+        throw error;
+      });
+    } catch (error) {
+      blurFirst.current = (error as Error).name !== "BlurFailedError";
+      throw error;
+    } finally {
+      openingCamera.current = false;
+    }
+  };
+  const setCamera = (on: boolean) =>
+    on && blurFirst.current && !me.getTrackPublication(Track.Source.Camera) ? publishBlurred() : me.setCameraEnabled(on);
+
   const setDevice = async (kind: DeviceKind, on: boolean) => {
     try {
-      await (kind === "camera" ? me.setCameraEnabled(on) : me.setMicrophoneEnabled(on));
+      await (kind === "camera" ? setCamera(on) : me.setMicrophoneEnabled(on));
     } catch (error) {
       notify(explainDevice(kind, error));
     }
@@ -97,6 +136,16 @@ export function Call({ room, details, role }: { room: Room; details: RoomDetails
   const remove = async (person: Participant) => {
     try {
       await api.removeParticipant(details.id, person.identity);
+      if (!locked) notify(`${nameOf(person)} was removed. Lock the room to stop them coming back.`);
+    } catch (error) {
+      notify(messageOf(error));
+    }
+  };
+
+  const changeLock = async (next: boolean) => {
+    try {
+      await api.setLocked(details.id, next);
+      setLocked(next);
     } catch (error) {
       notify(messageOf(error));
     }
@@ -123,8 +172,17 @@ export function Call({ room, details, role }: { room: Room; details: RoomDetails
           <Stage people={people} speakers={room.activeSpeakers} screen={findScreen([...remotes, me])} />
           {remotes.length === 0 && (
             <div className="flex flex-wrap items-center justify-center gap-3 text-center">
-              <p>Nobody else is here yet. Send them the link.</p>
-              <CopyLink roomId={details.id} look="primary" />
+              {isHost && locked ? (
+                <>
+                  <p>This room is locked, so nobody can join.</p>
+                  <Button onClick={() => changeLock(false)}>Unlock room</Button>
+                </>
+              ) : (
+                <>
+                  <p>Nobody else is here yet. Send them the link.</p>
+                  <CopyLink roomId={details.id} look="primary" />
+                </>
+              )}
             </div>
           )}
           <div role="status" className="pointer-events-none absolute inset-x-0 top-3 z-20 flex flex-col items-center gap-2 px-3">
@@ -140,7 +198,13 @@ export function Call({ room, details, role }: { room: Room; details: RoomDetails
         )}
         {panel === "people" && (
           <Panel title="People" onClose={() => open(null)}>
-            <PeopleList roomId={details.id} people={people} onRemove={role === "host" ? remove : undefined} />
+            <PeopleList
+              roomId={details.id}
+              people={people}
+              locked={locked}
+              onRemove={isHost ? remove : undefined}
+              onLock={isHost ? changeLock : undefined}
+            />
           </Panel>
         )}
         {panel === "settings" && (

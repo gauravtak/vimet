@@ -17,6 +17,7 @@ import type { RoomDetails } from "../src/lib/api";
 export const details: RoomDetails = {
   id: "3f0e6c1e-8d2c-4c0b-9d7e-3a3b6f1f0a11",
   name: "Monday catch-up",
+  locked: false,
   createdAt: "2026-12-25T00:00:00Z",
   mediaUrl: "ws://media.test",
 };
@@ -99,7 +100,7 @@ export class FakeParticipant extends EventEmitter {
   setMicrophoneEnabled = vi.fn(async (on: boolean) => void this.set(Track.Source.Microphone, on));
   setCameraEnabled = vi.fn(async (on: boolean) => void this.set(Track.Source.Camera, on));
   setScreenShareEnabled = vi.fn(async (on: boolean) => void this.set(Track.Source.ScreenShare, on));
-  publishTrack = vi.fn();
+  publishTrack = vi.fn().mockResolvedValue(undefined);
   publishData = vi.fn().mockResolvedValue(undefined);
 
   asParticipant = () => this as unknown as Participant;

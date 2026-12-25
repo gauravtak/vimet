@@ -17,6 +17,10 @@ export class Room {
   @Column({ type: "varchar", nullable: false })
   name!: string;
 
+  /** While locked, only the host can join. */
+  @Column({ type: "boolean", default: false })
+  locked!: boolean;
+
   @CreateDateColumn({ type: "timestamptz" })
   createdAt!: Date;
 
